@@ -13,6 +13,8 @@
 #include <functional>
 #include <algorithm>
 #include <cassert>
+#include "allocator/slab_allocator.hpp"
+
 
 namespace columnardb {
 
@@ -34,6 +36,13 @@ public:
         mutable std::shared_mutex mtx;
 
         virtual ~Node() = default;
+
+        void* operator new(size_t size) {
+            return SlabAllocator::instance().allocate(size);
+        }
+        void operator delete(void* ptr, size_t size) {
+            SlabAllocator::instance().deallocate(ptr, size);
+        }
     };
 
     struct InternalNode : Node {

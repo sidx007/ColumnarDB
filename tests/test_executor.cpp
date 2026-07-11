@@ -183,6 +183,22 @@ TEST_CASE(e2e_table_names) {
     ASSERT_EQ(names.size(), 3u);
 }
 
+TEST_CASE(e2e_select_where_indexed) {
+    Database db;
+    db.execute("CREATE TABLE items (id INT, price INT)");
+    db.create_index("items", "id");
+
+    for (int i = 1; i <= 1000; i++) {
+        db.execute("INSERT INTO items (id, price) VALUES (" +
+                   std::to_string(i) + ", " + std::to_string(i * 10) + ")");
+    }
+
+    auto rs = db.execute("SELECT price FROM items WHERE id = 42");
+    ASSERT_TRUE(rs.success);
+    ASSERT_EQ(rs.row_count(), 1u);
+    ASSERT_EQ(std::get<int32_t>(rs.rows[0][0]), 420);
+}
+
 int main() {
     return run_all_tests("End-to-End Executor");
 }

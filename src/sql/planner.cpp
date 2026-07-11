@@ -5,6 +5,8 @@
 #include <cmath>
 #include <algorithm>
 #include <cassert>
+#include <limits>
+
 
 namespace columnardb {
 
@@ -146,15 +148,18 @@ std::unique_ptr<PlanNode> QueryPlanner::plan_select(const sql::SelectStmt& stmt)
     // Analyze WHERE clause
     std::vector<Predicate> predicates;
     bool use_index = false;
+    Predicate index_pred;
     if (stmt.where_clause) {
         predicates = extract_predicates(*stmt.where_clause);
 
         // Check if index scan is beneficial
-        for (auto& pred : predicates) {
-            if (catalog_.has_index(stmt.from_table, pred.column_name)) {
-                double sel = estimate_selectivity(stmt.from_table, pred);
+        for (auto it = predicates.begin(); it != predicates.end(); ++it) {
+            if (catalog_.has_index(stmt.from_table, it->column_name)) {
+                double sel = estimate_selectivity(stmt.from_table, *it);
                 if (sel < PlanCosts::SELECTIVITY_THRESHOLD) {
                     use_index = true;
+                    index_pred = *it;
+                    predicates.erase(it);
                     break;
                 }
             }
@@ -164,6 +169,7 @@ std::unique_ptr<PlanNode> QueryPlanner::plan_select(const sql::SelectStmt& stmt)
     if (use_index) {
         scan->type = PlanNodeType::INDEX_SCAN;
         scan->estimated_cost = std::log2(num_rows) * PlanCosts::INDEX_SEEK_COST;
+        scan->predicates.push_back(index_pred);
     } else {
         scan->type = PlanNodeType::SEQ_SCAN;
         scan->estimated_cost = num_rows * PlanCosts::ROW_SCAN_COST;
@@ -234,37 +240,106 @@ std::unique_ptr<PlanNode> QueryPlanner::plan_select(const sql::SelectStmt& stmt)
     return current;
 }
 
-std::unique_ptr<Operator> QueryPlanner::build_operator(const PlanNode& plan) {
+std::unique_ptr<Operator> QueryPlanner::build_operator(const PlanNode& plan, TxnContext* txn, MVCCManager* mvcc) {
     switch (plan.type) {
         case PlanNodeType::SEQ_SCAN: {
             auto it = catalog_.tables.find(plan.table_name);
             if (it == catalog_.tables.end()) return nullptr;
-            return std::make_unique<SeqScanOperator>(*it->second, plan.columns);
+            return std::make_unique<SeqScanOperator>(*it->second, plan.columns, txn, mvcc);
         }
 
         case PlanNodeType::FILTER: {
-            auto child = build_operator(*plan.child);
+            auto child = build_operator(*plan.child, txn, mvcc);
             return std::make_unique<FilterOperator>(
                 std::move(child), plan.predicates, plan.logic);
         }
 
         case PlanNodeType::AGGREGATE: {
-            auto child = build_operator(*plan.child);
+            auto child = build_operator(*plan.child, txn, mvcc);
             return std::make_unique<AggregateOperator>(
                 std::move(child), plan.group_by, plan.aggregates);
         }
 
         case PlanNodeType::HASH_JOIN: {
-            auto outer = build_operator(*plan.child);
-            auto inner = build_operator(*plan.right_child);
+            auto outer = build_operator(*plan.child, txn, mvcc);
+            auto inner = build_operator(*plan.right_child, txn, mvcc);
             return std::make_unique<HashJoinOperator>(
                 std::move(outer), std::move(inner),
                 plan.join_outer_col, plan.join_inner_col);
         }
 
         case PlanNodeType::LIMIT: {
-            auto child = build_operator(*plan.child);
+            auto child = build_operator(*plan.child, txn, mvcc);
             return std::make_unique<LimitOperator>(std::move(child), plan.limit_count);
+        }
+
+        case PlanNodeType::INDEX_SCAN: {
+            auto it = catalog_.tables.find(plan.table_name);
+            if (it == catalog_.tables.end()) return nullptr;
+            auto* table = it->second;
+
+            std::vector<uint64_t> row_ids;
+            if (!plan.predicates.empty()) {
+                auto& pred = plan.predicates[0];
+                std::string idx_key = plan.table_name + "." + pred.column_name;
+
+
+                if (catalog_.int_indexes.count(idx_key)) {
+                    auto* index = catalog_.int_indexes.at(idx_key);
+                    int32_t val = 0;
+                    if (std::holds_alternative<int32_t>(pred.value)) {
+                        val = std::get<int32_t>(pred.value);
+                    } else if (std::holds_alternative<int64_t>(pred.value)) {
+                        val = static_cast<int32_t>(std::get<int64_t>(pred.value));
+                    } else if (std::holds_alternative<double>(pred.value)) {
+                        val = static_cast<int32_t>(std::get<double>(pred.value));
+                    }
+
+                    switch (pred.op) {
+                        case CompOp::EQ:
+                            row_ids = index->range_scan(val, val);
+                            break;
+                        case CompOp::LE:
+                            row_ids = index->range_scan(std::numeric_limits<int32_t>::min(), val);
+                            break;
+                        case CompOp::LT:
+                            row_ids = index->range_scan(std::numeric_limits<int32_t>::min(), val - 1);
+                            break;
+                        case CompOp::GE:
+                            row_ids = index->range_scan(val, std::numeric_limits<int32_t>::max());
+                            break;
+                        case CompOp::GT:
+                            row_ids = index->range_scan(val + 1, std::numeric_limits<int32_t>::max());
+                            break;
+                        default:
+                            break;
+                    }
+                } else if (catalog_.str_indexes.count(idx_key)) {
+                    auto* index = catalog_.str_indexes.at(idx_key);
+                    std::string val;
+                    if (std::holds_alternative<std::string>(pred.value)) {
+                        val = std::get<std::string>(pred.value);
+                    }
+
+                    switch (pred.op) {
+                        case CompOp::EQ:
+                            row_ids = index->range_scan(val, val);
+                            break;
+                        case CompOp::LE:
+                        case CompOp::LT:
+                            row_ids = index->range_scan("", val);
+                            break;
+                        case CompOp::GE:
+                        case CompOp::GT:
+                            row_ids = index->range_scan(val, "\xFF\xFF\xFF\xFF");
+                            break;
+                        default:
+                            break;
+                    }
+                }
+            }
+
+            return std::make_unique<IndexScanOperator>(*table, plan.columns, std::move(row_ids), txn, mvcc);
         }
 
         default:

@@ -10,8 +10,9 @@ namespace columnardb {
 // SeqScanOperator
 // ═══════════════════════════════════════════════════════════════════
 
-SeqScanOperator::SeqScanOperator(const Table& table, std::vector<std::string> columns)
-    : table_(table), columns_(std::move(columns)) {}
+SeqScanOperator::SeqScanOperator(const Table& table, std::vector<std::string> columns,
+                                 TxnContext* txn, MVCCManager* mvcc)
+    : table_(table), columns_(std::move(columns)), txn_(txn), mvcc_(mvcc) {}
 
 void SeqScanOperator::open() {
     current_rg_ = 0;
@@ -50,6 +51,17 @@ bool SeqScanOperator::next(TupleBatch& out) {
         auto& rg = table_.row_group(current_rg_);
 
         while (current_row_ < rg.row_count() && out.row_count < BATCH_SIZE) {
+            uint64_t global_row_id = current_rg_ * ROW_GROUP_SIZE + current_row_;
+            if (txn_ && mvcc_) {
+                auto* chain = table_.version_chain(global_row_id);
+                if (chain) {
+                    void* visible = mvcc_->read(txn_, *chain);
+                    if (!visible) {
+                        current_row_++;
+                        continue;
+                    }
+                }
+            }
             for (size_t c = 0; c < col_indices_.size(); c++) {
                 auto& col = rg.column(col_indices_[c]);
                 if (col.is_null(current_row_)) {
@@ -93,8 +105,9 @@ void SeqScanOperator::close() {
 // ═══════════════════════════════════════════════════════════════════
 
 IndexScanOperator::IndexScanOperator(const Table& table, std::vector<std::string> columns,
-                                     std::vector<uint64_t> row_ids)
-    : table_(table), columns_(std::move(columns)), row_ids_(std::move(row_ids)) {}
+                                     std::vector<uint64_t> row_ids,
+                                     TxnContext* txn, MVCCManager* mvcc)
+    : table_(table), columns_(std::move(columns)), row_ids_(std::move(row_ids)), txn_(txn), mvcc_(mvcc) {}
 
 void IndexScanOperator::open() {
     current_pos_ = 0;
@@ -122,6 +135,17 @@ bool IndexScanOperator::next(TupleBatch& out) {
 
     while (current_pos_ < row_ids_.size() && out.row_count < BATCH_SIZE) {
         uint64_t row_id = row_ids_[current_pos_];
+
+        if (txn_ && mvcc_) {
+            auto* chain = table_.version_chain(row_id);
+            if (chain) {
+                void* visible = mvcc_->read(txn_, *chain);
+                if (!visible) {
+                    current_pos_++;
+                    continue;
+                }
+            }
+        }
 
         // Find which row group and offset
         size_t rg_idx = row_id / ROW_GROUP_SIZE;

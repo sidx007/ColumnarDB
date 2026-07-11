@@ -157,6 +157,19 @@ TEST_CASE(bptree_clear) {
     ASSERT_EQ(tree.size(), 0u);
 }
 
+TEST_CASE(bptree_bulk_assertions) {
+    BPlusTree<int32_t> tree;
+    constexpr int N = 20000;
+    for (int32_t i = 0; i < N; i++) {
+        tree.insert(i, static_cast<uint64_t>(i));
+    }
+    for (int32_t i = 0; i < N; i++) {
+        auto val = tree.lookup(i);
+        ASSERT_TRUE(val.has_value());
+        ASSERT_EQ(*val, static_cast<uint64_t>(i));
+    }
+}
+
 int main() {
     return run_all_tests("B+ Tree");
 }

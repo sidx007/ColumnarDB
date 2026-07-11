@@ -9,7 +9,7 @@
 
 namespace columnardb {
 
-Database::Database() = default;
+Database::Database() : mvcc_(&gc_) {}
 Database::~Database() = default;
 
 void Database::update_catalog() {
@@ -74,6 +74,7 @@ void Database::create_index(const std::string& table, const std::string& column)
             }
         }
         int_indexes_[key] = std::move(index);
+        catalog_.int_indexes[key] = int_indexes_[key].get();
     } else if (col_type == ColumnType::VARCHAR) {
         auto index = std::make_unique<BPlusTree<std::string>>();
         uint64_t global_row = 0;
@@ -88,6 +89,7 @@ void Database::create_index(const std::string& table, const std::string& column)
             }
         }
         str_indexes_[key] = std::move(index);
+        catalog_.str_indexes[key] = str_indexes_[key].get();
     }
 }
 
@@ -103,21 +105,41 @@ ResultSet Database::execute(const std::string& sql) {
         return rs;
     }
 
+    thread_local size_t thread_slot = gc_.register_thread();
+    EpochGuard epoch_guard(gc_, thread_slot);
+    auto* txn = mvcc_.begin_txn();
+
     auto& stmt = *result.value;
-    switch (stmt.type) {
-        case sql::Stmt::Type::CREATE_TABLE:
-            return execute_create(*stmt.create_table);
-        case sql::Stmt::Type::DROP_TABLE:
-            return execute_drop(*stmt.drop_table);
-        case sql::Stmt::Type::INSERT:
-            return execute_insert(*stmt.insert);
-        case sql::Stmt::Type::SELECT:
-            return execute_select(*stmt.select);
+    ResultSet rs;
+    try {
+        switch (stmt.type) {
+            case sql::Stmt::Type::CREATE_TABLE:
+                rs = execute_create(*stmt.create_table);
+                break;
+            case sql::Stmt::Type::DROP_TABLE:
+                rs = execute_drop(*stmt.drop_table);
+                break;
+            case sql::Stmt::Type::INSERT:
+                rs = execute_insert(*stmt.insert, txn);
+                break;
+            case sql::Stmt::Type::SELECT:
+                rs = execute_select(*stmt.select, txn);
+                break;
+        }
+        if (rs.success) {
+            mvcc_.commit(txn);
+            if (stmt.type == sql::Stmt::Type::INSERT || stmt.type == sql::Stmt::Type::DROP_TABLE) {
+                gc_.advance_epoch();
+                gc_.gc();
+            }
+        } else {
+            mvcc_.rollback(txn);
+        }
+    } catch (...) {
+        mvcc_.rollback(txn);
+        throw;
     }
 
-    ResultSet rs;
-    rs.success = false;
-    rs.error = "Unknown statement type";
     return rs;
 }
 
@@ -160,7 +182,7 @@ ResultSet Database::execute_drop(const sql::DropTableStmt& stmt) {
     return rs;
 }
 
-ResultSet Database::execute_insert(const sql::InsertStmt& stmt) {
+ResultSet Database::execute_insert(const sql::InsertStmt& stmt, TxnContext* txn) {
     ResultSet rs;
     auto* table = get_table(stmt.table_name);
     if (!table) {
@@ -221,7 +243,30 @@ ResultSet Database::execute_insert(const sql::InsertStmt& stmt) {
             }, value_row[i]);
         }
 
-        table->insert_row(row);
+        table->insert_row(row, txn, &mvcc_);
+
+        // Update B+ Tree indexes
+        uint64_t new_row_id = table->row_count() - 1;
+        for (size_t col_idx = 0; col_idx < table->column_count(); col_idx++) {
+            std::string col_name = table->schema()[col_idx].name;
+            std::string key = stmt.table_name + "." + col_name;
+            if (catalog_.has_index(stmt.table_name, col_name)) {
+                auto col_type = table->schema()[col_idx].type;
+                auto& val = row[col_idx];
+                if (col_type == ColumnType::INT32) {
+                    if (int_indexes_.count(key)) {
+                        int32_t int_val = std::get<int32_t>(val);
+                        int_indexes_[key]->insert(int_val, new_row_id);
+                    }
+                } else if (col_type == ColumnType::VARCHAR) {
+                    if (str_indexes_.count(key)) {
+                        std::string str_val = std::get<std::string>(val);
+                        str_indexes_[key]->insert(str_val, new_row_id);
+                    }
+                }
+            }
+        }
+
         rows_inserted++;
     }
 
@@ -229,7 +274,7 @@ ResultSet Database::execute_insert(const sql::InsertStmt& stmt) {
     return rs;
 }
 
-ResultSet Database::execute_select(const sql::SelectStmt& stmt) {
+ResultSet Database::execute_select(const sql::SelectStmt& stmt, TxnContext* txn) {
     ResultSet rs;
 
     QueryPlanner planner(catalog_);
@@ -240,7 +285,7 @@ ResultSet Database::execute_select(const sql::SelectStmt& stmt) {
         return rs;
     }
 
-    auto op = planner.build_operator(*plan);
+    auto op = planner.build_operator(*plan, txn, &mvcc_);
     if (!op) {
         rs.success = false;
         rs.error = "Failed to build query operator";

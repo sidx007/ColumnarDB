@@ -4,6 +4,8 @@
 ///        join strategies, and GROUP BY implementation.
 
 #include "sql/ast.hpp"
+#include "index/bplus_tree.hpp"
+
 #include "storage/table.hpp"
 #include "executor/result_set.hpp"
 #include "executor/scan_operator.hpp"
@@ -74,12 +76,17 @@ struct PlanNode {
 struct Catalog {
     std::unordered_map<std::string, Table*> tables;
     std::unordered_set<std::string> indexed_columns;  ///< Columns with B+ tree indexes
+    std::unordered_map<std::string, BPlusTree<int32_t>*> int_indexes;
+    std::unordered_map<std::string, BPlusTree<std::string>*> str_indexes;
 
     /// @brief Check if a column has an index
     bool has_index(const std::string& table, const std::string& column) const {
         return indexed_columns.count(table + "." + column) > 0;
     }
 };
+
+struct TxnContext;
+class MVCCManager;
 
 /// @brief Cost-based query planner
 class QueryPlanner {
@@ -91,7 +98,7 @@ public:
     std::unique_ptr<PlanNode> plan_select(const sql::SelectStmt& stmt);
 
     /// @brief Build an operator tree from a physical plan
-    std::unique_ptr<Operator> build_operator(const PlanNode& plan);
+    std::unique_ptr<Operator> build_operator(const PlanNode& plan, TxnContext* txn = nullptr, MVCCManager* mvcc = nullptr);
 
 private:
     const Catalog& catalog_;

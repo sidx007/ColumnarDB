@@ -4,6 +4,8 @@
 
 #include "storage/row_group.hpp"
 #include "storage/column.hpp"
+#include "concurrency/mvcc.hpp"
+
 #include <string>
 #include <vector>
 #include <memory>
@@ -50,7 +52,14 @@ public:
 
     /// @brief Insert a row of values
     using Value = RowGroup::Value;
-    void insert_row(const std::vector<Value>& values);
+    void insert_row(const std::vector<Value>& values, TxnContext* txn = nullptr, MVCCManager* mvcc = nullptr);
+
+    /// @brief Get the VersionChain for a given row
+    VersionChain* version_chain(size_t row_id) const {
+        std::shared_lock<std::shared_mutex> lck(table_mtx_);
+        if (row_id < version_chains_.size()) return version_chains_[row_id];
+        return nullptr;
+    }
 
     /// @brief Insert multiple rows
     void insert_rows(const std::vector<std::vector<Value>>& rows);
@@ -63,6 +72,7 @@ private:
     std::vector<ColumnDef> schema_;
     std::vector<std::unique_ptr<RowGroup>> row_groups_;
     std::unordered_map<std::string, size_t> column_name_map_;
+    std::vector<VersionChain*> version_chains_;
 
     mutable std::shared_mutex table_mtx_;
 

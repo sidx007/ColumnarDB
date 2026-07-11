@@ -51,8 +51,8 @@ private:
 
     mutable std::mutex db_mtx_;  ///< Protects database-level operations
 
-    MVCCManager mvcc_;
     EpochGC gc_;
+    MVCCManager mvcc_;
     Catalog catalog_;
 
     /// @brief Execute a CREATE TABLE statement
@@ -62,10 +62,10 @@ private:
     ResultSet execute_drop(const sql::DropTableStmt& stmt);
 
     /// @brief Execute an INSERT statement
-    ResultSet execute_insert(const sql::InsertStmt& stmt);
+    ResultSet execute_insert(const sql::InsertStmt& stmt, TxnContext* txn = nullptr);
 
     /// @brief Execute a SELECT statement
-    ResultSet execute_select(const sql::SelectStmt& stmt);
+    ResultSet execute_select(const sql::SelectStmt& stmt, TxnContext* txn = nullptr);
 
     /// @brief Update the catalog after schema changes
     void update_catalog();

@@ -13,6 +13,8 @@
 
 namespace columnardb {
 
+class EpochGC;
+
 /// @brief Transaction ID / timestamp type
 using TxnId = uint64_t;
 constexpr TxnId TXN_ID_INVALID = 0;
@@ -56,7 +58,7 @@ struct TxnContext {
 /// @brief MVCC manager — manages transactions and version chains
 class MVCCManager {
 public:
-    MVCCManager();
+    explicit MVCCManager(EpochGC* gc = nullptr);
     ~MVCCManager();
 
     /// @brief Begin a new transaction
@@ -92,6 +94,7 @@ private:
     std::vector<std::unique_ptr<TxnContext>> transactions_;
     std::vector<std::unique_ptr<VersionChain>> chains_;
     std::vector<std::unique_ptr<VersionRecord>> all_versions_;
+    EpochGC* gc_ = nullptr;
 
     /// @brief Allocate a new version record
     VersionRecord* alloc_version();

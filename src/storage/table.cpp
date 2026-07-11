@@ -43,7 +43,7 @@ RowGroup& Table::ensure_writable_row_group() {
     return *row_groups_.back();
 }
 
-void Table::insert_row(const std::vector<Value>& values) {
+void Table::insert_row(const std::vector<Value>& values, TxnContext* txn, MVCCManager* mvcc) {
     std::unique_lock<std::shared_mutex> wg(table_mtx_);
     if (values.size() != schema_.size()) {
         throw std::runtime_error("Column count mismatch in INSERT: expected " +
@@ -52,6 +52,14 @@ void Table::insert_row(const std::vector<Value>& values) {
     }
     auto& rg = ensure_writable_row_group();
     rg.append_row(values);
+
+    if (txn && mvcc) {
+        uint64_t row_id = version_chains_.size();
+        auto* chain = mvcc->create_chain(txn, &row_id, sizeof(row_id));
+        version_chains_.push_back(chain);
+    } else {
+        version_chains_.push_back(nullptr);
+    }
 }
 
 void Table::insert_rows(const std::vector<std::vector<Value>>& rows) {

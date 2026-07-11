@@ -2,13 +2,14 @@
 /// @brief Implementation of MVCC version chain management and transactions.
 
 #include "concurrency/mvcc.hpp"
+#include "concurrency/epoch_gc.hpp"
 #include <algorithm>
 #include <cstring>
 #include <cassert>
 
 namespace columnardb {
 
-MVCCManager::MVCCManager() = default;
+MVCCManager::MVCCManager(EpochGC* gc) : gc_(gc) {}
 MVCCManager::~MVCCManager() {
     // Clean up version data
     for (auto& ver : all_versions_) {
@@ -67,8 +68,16 @@ void MVCCManager::rollback(TxnContext* txn) {
         }
         // Free the data
         if (ver->data_ptr) {
-            std::free(ver->data_ptr);
-            ver->data_ptr = nullptr;
+            if (gc_) {
+                void* ptr = ver->data_ptr;
+                ver->data_ptr = nullptr;
+                gc_->defer_free(gc_->current_epoch(), [ptr]() {
+                    std::free(ptr);
+                });
+            } else {
+                std::free(ver->data_ptr);
+                ver->data_ptr = nullptr;
+            }
         }
     }
 
