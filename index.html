@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ColumnarDb | High-Performance Analytical Engine</title>
+    <style>
+        :root {
+            --bg-color: #0d1117;
+            --bg-secondary: #161b22;
+            --accent-blue: #58a6ff;
+            --accent-teal: #3fb950;
+            --accent-cyan: #00f2ff;
+            --text-main: #c9d1d9;
+            --text-muted: #8b949e;
+            --border-color: #30363d;
+            --card-bg: #21262d;
+            --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            font-family: var(--font-family);
+            line-height: 1.6;
+            overflow-x: hidden;
+            scroll-behavior: smooth;
+        }
+
+        /* Background Grid Effect */
+        body::before {
+            content: "";
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-image: 
+                linear-gradient(to right, rgba(88, 166, 255, 0.05) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(88, 166, 255, 0.05) 1px, transparent 1px);
+            background-size: 40px 40px;
+            z-index: -1;
+            pointer-events: none;
+        }
+
+        /* Navigation */
+        nav {
+            position: fixed;
+            top: 0;
+            width: 100%;
+            background: rgba(13, 17, 23, 0.8);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid var(--border-color);
+            z-index: 1000;
+            display: flex;
+            justify-content: center;
+            padding: 1rem 0;
+        }
+
+        nav ul {
+            display: flex;
+            list-style: none;
+            gap: 2rem;
+        }
+
+        nav a {
+            color: var(--text-main);
+            text-decoration: none;
+            font-weight: 500;
+            font-size: 0.9rem;
+            transition: color 0.3s;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        nav a:hover {
+            color: var(--accent-blue);
+        }
+
+        /* Layout */
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 2rem;
+        }
+
+        section {
+            padding: 100px 0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        .section-title {
+            font-size: 2.5rem;
+            margin-bottom: 1.5rem;
+            color: #fff;
+            text-align: center;
+        }
+
+        .section-subtitle {
+            font-size: 1.2rem;
+            color: var(--text-muted);
+            text-align: center;
+            margin-bottom: 4rem;
+            max-width: 800px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+
+        /* Hero Section */
+        .hero {
+            text-align: center;
+        }
+
+        .hero h1 {
+            font-size: 4rem;
+            background: linear-gradient(45deg, var(--accent-blue), var(--accent-cyan));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 1rem;
+        }
+
+        /* Visualizations Common */
+        .viz-container {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 2rem;
+            margin: 2rem 0;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+
+        .viz-label {
+            position: absolute;
+            top: 1rem;
+            left: 1rem;
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        /* SQL Flow Viz */
+        #sql-flow-svg {
+            width: 100%;
+            height: 200px;
+        }
+
+        .flow-node {
+            fill: var(--card-bg);
+            stroke: var(--border-color);
+            stroke-width: 2;
+            transition: fill 0.3s, stroke 0.3s;
+        }
+
+        .flow-node.active {
+            fill: rgba(88, 166, 255, 0.2);
+            stroke: var(--accent-blue);
+        }
+
+        .flow-text {
+            fill: var(--text-main);
+            font-size: 12px;
+            text-anchor: middle;
+            pointer-events: none;
+        }
+
+        .flow-particle {
+            fill: var(--accent-cyan);
+            filter: drop-shadow(0 0 5px var(--accent-cyan));
+        }
+
+        /* Storage Viz */
+        .storage-compare {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 2rem;
+        }
+
+        .storage-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 4px;
+            background: var(--border-color);
+            padding: 4px;
+            border-radius: 4px;
+        }
+
+        .cell {
+            aspect-ratio: 1;
+            background: var(--bg-color);
+            border-radius: 2px;
+            transition: background 0.3s;
+        }
+
+        .cell.accessed {
+            background: var(--accent-blue);
+            box-shadow: 0 0 10px var(--accent-blue);
+        }
+
+        .cell.data {
+            background: var(--card-bg);
+        }
+
+        /* SIMD Viz */
+        .simd-track {
+            margin: 2rem 0;
+            position: relative;
+            height: 60px;
+            background: var(--bg-color);
+            border-radius: 30px;
+            border: 1px solid var(--border-color);
+            overflow: hidden;
+        }
+
+        .simd-element {
+            position: absolute;
+            width: 30px;
+            height: 30px;
+            background: var(--accent-cyan);
+            border-radius: 4px;
+            top: 15px;
+            transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* B+ Tree Viz */
+        #btree-svg {
+            width: 100%;
+            height: 400px;
+        }
+
+        .btree-node {
+            fill: var(--card-bg);
+            stroke: var(--border-color);
+            cursor: pointer;
+            transition: stroke 0.3s, fill 0.3s;
+        }
+
+        .btree-node:hover {
+            stroke: var(--accent-blue);
+            fill: #2d333b;
+        }
+
+        .btree-edge {
+            stroke: var(--border-color);
+            stroke-width: 1.5;
+            fill: none;
+            transition: stroke 0.3s;
+        }
+
+        .btree-edge.active {
+            stroke: var(--accent-blue);
+            stroke-width: 3;
+        }
+
+        /* MVCC Viz */
+        .mvcc-timeline {
+            position: relative;
+            height: 200px;
+            margin-top: 2rem;
+        }
+
+        .tx-line {
+            position: absolute;
+            height: 4px;
+            background: var(--border-color);
+            width: 100%;
+            top: 50%;
+        }
+
+        .tx-version {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            background: var(--accent-blue);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            top: 50%;
+            cursor: pointer;
+            transition: scale 0.2s;
+        }
+
+        .tx-version:hover {
+            scale: 1.5;
+        }
+
+        /* Performance Gauge */
+        .gauge-container {
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            gap: 2rem;
+        }
+
+        .gauge {
+            text-align: center;
+            flex: 1;
+        }
+
+        .gauge-bar-wrap {
+            height: 20px;
+            background: var(--bg-color);
+            border-radius: 10px;
+            border: 1px solid var(--border-color);
+            overflow: hidden;
+            margin: 1rem 0;
+        }
+
+        .gauge-bar-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(to right, var(--accent-blue), var(--accent-cyan));
+            transition: width 1.5s cubic-bezier(0.1, 0.5, 0.1, 1);
+        }
+
+        /* Component Cards */
+        .components-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+            gap: 1.5rem;
+        }
+
+        .component-card {
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            overflow: hidden;
+            transition: transform 0.3s, border-color 0.3s;
+        }
+
+        .component-card:hover {
+            transform: translateY(-5px);
+            border-color: var(--accent-blue);
+        }
+
+        .card-header {
+            padding: 1.2rem;
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(255,255,255,0.02);
+        }
+
+        .card-header h3 {
+            font-size: 1.1rem;
+            color: var(--accent-blue);
+        }
+
+        .card-body {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.4s cubic-bezier(0.4, 0, 0.2, 1), padding 0.4s;
+            padding: 0 1.2rem;
+            color: var(--text-muted);
+            font-size: 0.95rem;
+        }
+
+        .component-card.open .card-body {
+            max-height: 500px;
+            padding: 1.2rem;
+        }
+
+        .card-header::after {
+            content: 'expand_more';
+            font-family: 'Material Icons';
+            font-size: 1.2rem;
+            transition: transform 0.3s;
+        }
+
+        .component-card.open .card-header::after {
+            transform: rotate(180deg);
+        }
+
+        /* Material Icons Fallback */
+        @import url('https://fonts.googleapis.com/icon?family=Material+Icons');
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .storage-compare {
+                grid-template-columns: 1fr;
+            }
+            .hero h1 {
+                font-size: 2.5rem;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <nav>
+        <ul>
+            <li><a href="#what">What Is This?</a></li>
+            <li><a href="#why">Why It Matters</a></li>
+            <li><a href="#hood">Under the Hood</a></li>
+        </ul>
+    </nav>
+
+    <div class="container">
+        <section class="hero" id="home">
+            <h1>ColumnarDb</h1>
+            <p class="section-subtitle">A precision-engineered, in-memory analytical database engine built from scratch in C++17. No dependencies. Pure performance.</p>
+            
+            <div class="viz-container">
+                <div class="viz-label">System Architecture Flow</div>
+                <svg id="sql-flow-svg" viewBox="0 0 800 200">
+                    <defs>
+                        <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="0" refY="3.5" orient="auto">
+                            <polygon points="0 0, 10 3.5, 0 7" fill="var(--border-color)" />
+                        </marker>
+                    </defs>
+                    
+                    <!-- Nodes -->
+                    <rect x="40" y="70" width="100" height="60" rx="8" class="flow-node" id="node-lexer" />
+                    <text x="90" y="105" class="flow-text">Lexer</text>
+                    
+                    <rect x="180" y="70" width="100" height="60" rx="8" class="flow-node" id="node-parser" />
+                    <text x="230" y="105" class="flow-text">Parser</text>
+                    
+                    <rect x="320" y="70" width="100" height="60" rx="8" class="flow-node" id="node-planner" />
+                    <text x="370" y="105" class="flow-text">Planner</text>
+                    
+                    <rect x="460" y="70" width="100" height="60" rx="8" class="flow-node" id="node-executor" />
+                    <text x="510" y="105" class="flow-text">Executor</text>
+                    
+                    <rect x="600" y="70" width="100" height="60" rx="8" class="flow-node" id="node-storage" />
+                    <text x="650" y="105" class="flow-text">Storage</text>
+                    
+                    <!-- Edges -->
+                    <line x1="140" y1="100" x2="175" y2="100" stroke="var(--border-color)" stroke-width="2" marker-end="url(#arrowhead)" />
+                    <line x1="280" y1="100" x2="315" y2="100" stroke="var(--border-color)" stroke-width="2" marker-end="url(#arrowhead)" />
+                    <line x1="420" y1="100" x2="455" y2="100" stroke="var(--border-color)" stroke-width="2" marker-end="url(#arrowhead)" />
+                    <line x1="560" y1="100" x2="595" y2="100" stroke="var(--border-color)" stroke-width="2" marker-end="url(#arrowhead)" />
+                    
+                    <!-- Particle -->
+                    <circle r="6" class="flow-particle" id="query-particle" cx="-20" cy="100" />
+                </svg>
+            </div>
+        </section>
+
+        <section id="what">
+            <h2 class="section-title">What Is This?</h2>
+            <p class="section-subtitle">Imagine a library where, instead of books, you have columns of data. When you want to know the average age of all users, you don't walk through every book (row); you just go straight to the "Age" shelf and read it in one go. That's ColumnarDb.</p>
+            
+            <div class="viz-container" id="storage-viz-trigger">
+                <div class="viz-label">Storage Layout Comparison</div>
+                <div class="storage-compare">
+                    <div>
+                        <h4 style="margin-bottom: 1rem; text-align: center;">Row-Based (Traditional)</h4>
+                        <div class="storage-grid" id="row-grid"></div>
+                        <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 1rem; text-align: center;">Reads entire rows into memory, even unused columns.</p>
+                    </div>
+                    <div>
+                        <h4 style="margin-bottom: 1rem; text-align: center;">Columnar (ColumnarDb)</h4>
+                        <div class="storage-grid" id="col-grid"></div>
+                        <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 1rem; text-align: center;">Only reads the columns needed for the query.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="why">
+            <h2 class="section-title">Why It Matters</h2>
+            <p class="section-subtitle">In the era of Big Data, we often ask "What is the trend?" rather than "Where is this specific record?". ColumnarDb is designed for these massive analytical queries.</p>
+            
+            <div class="viz-container">
+                <div class="viz-label">SIMD Acceleration: Parallelism at the CPU level</div>
+                <div style="margin-bottom: 1rem;">
+                    <p style="font-size: 0.9rem; margin-bottom: 0.5rem;">Scalar Processing (1 by 1):</p>
+                    <div class="simd-track" id="scalar-track"></div>
+                </div>
+                <div>
+                    <p style="font-size: 0.9rem; margin-bottom: 0.5rem;">SIMD Processing (8 at once):</p>
+                    <div class="simd-track" id="simd-track"></div>
+                </div>
+            </div>
+        </section>
+
+        <section id="hood">
+            <h2 class="section-title">Under the Hood</h2>
+            <p class="section-subtitle">A deep dive into the C++17 engineering that makes it fast.</p>
+            
+            <div class="viz-container">
+                <div class="viz-label">B+ Tree Index Search</div>
+                <svg id="btree-svg"></svg>
+            </div>
+
+            <div class="viz-container">
+                <div class="viz-label">Memory Slab Allocator</div>
+                <div id="slab-viz" style="display: grid; grid-template-columns: repeat(16, 1fr); gap: 4px;"></div>
+            </div>
+
+            <div class="viz-container">
+                <div class="viz-label">MVCC Snapshot Isolation</div>
+                <div class="mvcc-timeline" id="mvcc-viz">
+                    <div class="tx-line"></div>
+                </div>
+            </div>
+
+            <div class="viz-container">
+                <div class="viz-label">Throughput Comparison</div>
+                <div class="gauge-container">
+                    <div class="gauge">
+                        <div style="font-size: 0.9rem; color: var(--text-muted);">Scalar Throughput</div>
+                        <div class="gauge-bar-wrap">
+                            <div class="gauge-bar-fill" id="gauge-scalar" style="width: 0%; background: var(--border-color);"></div>
+                        </div>
+                        <div style="font-weight: bold;">3.3 GB/s</div>
+                    </div>
+                    <div class="gauge">
+                        <div style="font-size: 0.9rem; color: var(--text-muted);">SIMD Throughput</div>
+                        <div class="gauge-bar-wrap">
+                            <div class="gauge-bar-fill" id="gauge-simd" style="width: 0%;"></div>
+                        </div>
+                        <div style="font-weight: bold; color: var(--accent-cyan);">5.4 GB/s</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="components-grid">
+                <!-- Component 1 -->
+                <div class="component-card">
+                    <div class="card-header"><h3>Storage Layer</h3></div>
+                    <div class="card-body">
+                        Columnar layout with 4 primitive types. Features bit-packed null bitmaps, RLE (Run-Length Encoding) + dictionary compression for high-cardinality data, and pre-computed live stats (min/max/distinct) for query pruning.
+                    </div>
+                </div>
+                <!-- Component 2 -->
+                <div class="component-card">
+                    <div class="card-header"><h3>Memory Allocators</h3></div>
+                    <div class="card-body">
+                        Dual-tier strategy: <b>SlabAllocator</b> for small, fixed-size objects (8-512 bytes) to eliminate fragmentation, and <b>ArenaAllocator</b> for per-query scratch memory with O(1) reset.
+                    </div>
+                </div>
+                <!-- Component 3 -->
+                <div class="component-card">
+                    <div class="card-header"><h3>B+ Tree Index</h3></div>
+                    <div class="card-body">
+                        Order-16 B+ tree with doubly-linked leaves for efficient range scans. Implements per-node shared_mutex for high-concurrency access and is backed by the slab allocator.
+                    </div>
+                </div>
+                <!-- Component 4 -->
+                <div class="component-card">
+                    <div class="card-header"><h3>SIMD Kernels</h3></div>
+                    <div class="card-body">
+                        Hand-written AVX2 intrinsics. Processes 8 integers per cycle for equality and range scans. Employs late materialization by producing bit-packed bitmaps.
+                    </div>
+                </div>
+                <!-- Component 5 -->
+                <div class="component-card">
+                    <div class="card-header"><h3>MVCC + Epoch GC</h3></div>
+                    <div class="card-body">
+                        Snapshot isolation via VersionRecord chains. Uses Epoch-based Garbage Collection with a lock-free MPSC queue to safely reclaim old versions when no active transaction can see them.
+                    </div>
+                </div>
+                <!-- Component 6 -->
+                <div class="component-card">
+                    <div class="card-header"><h3>SQL Pipeline</h3></div>
+                    <div class="card-body">
+                        Hand-written recursive-descent parser. Cost-based planner uses selectivity estimation to choose between full scans and B+ tree index lookups (cutoff < 10% selectivity).
+                    </div>
+                </div>
+                <!-- Component 7 -->
+                <div class="component-card">
+                    <div class="card-header"><h3>Executor</h3></div>
+                    <div class="card-body">
+                        Volcano batch-iterator model (1024 rows/batch). Supports HashJoin, Aggregation, Filter, and SIMD-accelerated scans.
+                    </div>
+                </div>
+                <!-- Component 8 -->
+                <div class="component-card">
+                    <div class="card-header"><h3>Database Facade</h3></div>
+                    <div class="card-body">
+                        The orchestration layer. Manages the catalog, MVCC manager, and coordinates the flow from raw SQL string to final result set.
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        // Utility for animations
+        const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+        // SQL Flow Visualization
+        async function animateSqlFlow() {
+            const particle = document.getElementById('query-particle');
+            const nodes = ['node-lexer', 'node-parser', 'node-planner', 'node-executor', 'node-storage'];
+            const coords = [
+                {x: 90, y: 100},
+                {x: 230, y: 100},
+                {x: 370, y: 100},
+                {x: 510, y: 100},
+                {x: 650, y: 100}
+            ];
+
+            while(true) {
+                particle.setAttribute('cx', -20);
+                for(let i=0; i<nodes.length; i++) {
+                    const node = document.getElementById(nodes[i]);
+                    const target = coords[i];
+                    
+                    // Move particle to node
+                    particle.setAttribute('cx', target.x);
+                    node.classList.add('active');
+                    await sleep(400);
+                    node.classList.remove('active');
+                    await sleep(200);
+                }
+                await sleep(1000);
+            }
+        }
+
+        // Storage Visualization
+        function initStorageViz() {
+            const rowGrid = document.getElementById('row-grid');
+            const colGrid = document.getElementById('col-grid');
+            
+            // 4 cols x 8 rows = 32 cells
+            for(let i=0; i<32; i++) {
+                const rCell = document.createElement('div');
+                rCell.className = 'cell data';
+                rowGrid.appendChild(rCell);
+
+                const cCell = document.createElement('div');
+                cCell.className = 'cell data';
+                colGrid.appendChild(cCell);
+            }
+
+            async function runStorageAnim() {
+                const rowCells = rowGrid.children;
+                const colCells = colGrid.children;
+                
+                while(true) {
+                    // Reset
+                    [...rowCells, ...colCells].forEach(c => c.classList.remove('accessed'));
+                    
+                    // Simulate query: SELECT age FROM users WHERE age > 20
+                    // Row-based: reads all cells of several rows
+                    for(let r=0; r<3; r++) {
+                        for(let c=0; c<4; c++) {
+                            rowCells[r*4 + c].classList.add('accessed');
+                            await sleep(50);
+                        }
+                    }
+                    
+                    await sleep(500);
+                    
+                    // Col-based: reads only one column
+                    for(let r=0; r<8; r++) {
+                        colCells[r*4 + 1].classList.add('accessed');
+                        await sleep(50);
+                    }
+                    await sleep(2000);
+                }
+            }
+            runStorageAnim();
+        }
+
+        // SIMD Visualization
+        function initSimdViz() {
+            const scalarTrack = document.getElementById('scalar-track');
+            const simdTrack = document.getElementById('simd-track');
+            
+            for(let i=0; i<16; i++) {
+                const sEl = document.createElement('div');
+                sEl.className = 'simd-element';
+                sEl.style.left = `${i * 40 + 10}px`;
+                sEl.style.opacity = '0.3';
+                scalarTrack.appendChild(sEl);
+
+                const simdEl = document.createElement('div');
+                simdEl.className = 'simd-element';
+                simdEl.style.left = `${i * 40 + 10}px`;
+                simdEl.style.opacity = '0.3';
+                simdTrack.appendChild(simdEl);
+            }
+
+            async function runSimdAnim() {
+                const sElements = scalarTrack.children;
+                const simdElements = simdTrack.children;
+
+                while(true) {
+                    // Scalar: 1 by 1
+                    for(let i=0; i<16; i++) {
+                        sElements[i].style.opacity = '1';
+                        sElements[i].style.transform = 'translateX(20px)';
+                        await sleep(100);
+                        sElements[i].style.opacity = '0.3';
+                        sElements[i].style.transform = 'translateX(0)';
+                    }
+
+                    await sleep(500);
+
+                    // SIMD: 8 at a time
+                    for(let batch=0; batch<2; batch++) {
+                        for(let i=0; i<8; i++) {
+                            const idx = batch*8 + i;
+                            simdElements[idx].style.opacity = '1';
+                            simdElements[idx].style.transform = 'translateX(20px)';
+                        }
+                        await sleep(300);
+                        for(let i=0; i<8; i++) {
+                            const idx = batch*8 + i;
+                            simdElements[idx].style.opacity = '0.3';
+                            simdElements[idx].style.transform = 'translateX(0)';
+                        }
+                    }
+                    await sleep(1000);
+                }
+            }
+            runSimdAnim();
+        }
+
+        // B+ Tree Visualization
+        function initBTreeViz() {
+            const svg = document.getElementById('btree-svg');
+            const nodes = [
+                {id: 0, x: 400, y: 50, keys: [50], children: [1, 2] },
+                {id: 1, x: 200, y: 150, keys: [20, 40], children: [3, 4, 5] },
+                {id: 2, x: 600, y: 150, keys: [70, 90], children: [6, 7, 8] },
+                {id: 3, x: 100, y: 280, keys: [10], leaf: true },
+                {id: 4, x: 200, y: 280, keys: [30], leaf: true },
+                {id: 5, x: 300, y: 280, keys: [45], leaf: true },
+                {id: 6, x: 500, y: 280, keys: [60], leaf: true },
+                {id: 7, x: 600, y: 280, keys: [80], leaf: true },
+                {id: 8, x: 700, y: 280, keys: [100], leaf: true },
+            ];
+
+            nodes.forEach(node => {
+                const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+                rect.setAttribute("x", node.x - 30);
+                rect.setAttribute("y", node.y - 20);
+                rect.setAttribute("width", 60);
+                rect.setAttribute("height", 40);
+                rect.setAttribute("rx", 5);
+                rect.setAttribute("class", "btree-node");
+                rect.setAttribute("data-id", node.id);
+                svg.appendChild(rect);
+
+                const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+                text.setAttribute("x", node.x);
+                text.setAttribute("y", node.y + 5);
+                text.setAttribute("text-anchor", "middle");
+                text.setAttribute("fill", "white");
+                text.setAttribute("font-size", "12");
+                text.textContent = node.keys.join(',');
+                svg.appendChild(text);
+            });
+
+            nodes.forEach(node => {
+                if(node.children) {
+                    node.children.forEach(childId => {
+                        const child = nodes.find(n => n.id === childId);
+                        const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+                        line.setAttribute("x1", node.x);
+                        line.setAttribute("y1", node.y + 20);
+                        line.setAttribute("x2", child.x);
+                        line.setAttribute("y2", child.y - 20);
+                        line.setAttribute("class", "btree-edge");
+                        line.setAttribute("data-parent", node.id);
+                        line.setAttribute("data-child", child.id);
+                        svg.appendChild(line);
+                    });
+                }
+            });
+
+            // Interactivity
+            svg.addEventListener('mouseover', (e) => {
+                if(e.target.classList.contains('btree-node')) {
+                    const id = parseInt(e.target.getAttribute('data-id'));
+                    highlightPath(id);
+                }
+            });
+
+            function highlightPath(id) {
+                const edges = document.querySelectorAll('.btree-edge');
+                edges.forEach(edge => edge.classList.remove('active'));
+                
+                let current = id;
+                while(current !== 0) {
+                    const parent = nodes.find(n => n.children && n.children.includes(current));
+                    if(!parent) break;
+                    const edge = Array.from(edges).find(el => 
+                        el.getAttribute('data-parent') == parent.id && 
+                        el.getAttribute('data-child') == current
+                    );
+                    if(edge) edge.classList.add('active');
+                    current = parent.id;
+                }
+            }
+        }
+
+        // Slab Allocator Viz
+        function initSlabViz() {
+            const slab = document.getElementById('slab-viz');
+            for(let i=0; i<128; i++) {
+                const cell = document.createElement('div');
+                cell.style.aspectRatio = '1';
+                cell.style.background = 'var(--bg-color)';
+                cell.style.border = '1px solid var(--border-color)';
+                cell.style.borderRadius = '2px';
+                slab.appendChild(cell);
+            }
+
+            async function runSlabAnim() {
+                const cells = slab.children;
+                while(true) {
+                    // Allocation
+                    for(let i=0; i<30; i++) {
+                        const idx = Math.floor(Math.random() * 128);
+                        cells[idx].style.background = 'var(--accent-blue)';
+                        await sleep(50);
+                    }
+                    await sleep(1000);
+                    // Deallocation
+                    for(let i=0; i<30; i++) {
+                        const idx = Math.floor(Math.random() * 128);
+                        cells[idx].style.background = 'var(--bg-color)';
+                        await sleep(50);
+                    }
+                    await sleep(1000);
+                }
+            }
+            runSlabAnim();
+        }
+
+        // MVCC Viz
+        function initMvccViz() {
+            const viz = document.getElementById('mvcc-viz');
+            const versions = [
+                {x: 10, t: 1, v: 'V1'},
+                {x: 30, t: 1, v: 'V2'},
+                {x: 50, t: 2, v: 'V3'},
+                {x: 70, t: 1, v: 'V4'},
+                {x: 90, t: 2, v: 'V5'},
+            ];
+
+            versions.forEach(v => {
+                const dot = document.createElement('div');
+                dot.className = 'tx-version';
+                dot.style.left = `${v.x}%`;
+                dot.style.backgroundColor = v.t === 1 ? 'var(--accent-blue)' : 'var(--accent-cyan)';
+                dot.title = `${v.v} (Tx ${v.t})`;
+                viz.appendChild(dot);
+            });
+        }
+
+        // Performance Gauge Viz
+        function animateGauges() {
+            const sBar = document.getElementById('gauge-scalar');
+            const simdBar = document.getElementById('gauge-simd');
+            
+            sBar.style.width = '61%'; // (3.3 / 5.4) * 100
+            simdBar.style.width = '100%';
+        }
+
+        // Card Expand/Collapse
+        function initCards() {
+            document.querySelectorAll('.card-header').forEach(header => {
+                header.addEventListener('click', () => {
+                    header.parentElement.classList.toggle('open');
+                });
+            });
+        }
+
+        // Initialize everything
+        window.addEventListener('DOMContentLoaded', () => {
+            animateSqlFlow();
+            initStorageViz();
+            initSimdViz();
+            initBTreeViz();
+            initSlabViz();
+            initMvccViz();
+            initCards();
+
+            const observer = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if(entry.isIntersecting) {
+                        if(entry.target.id === 'hood') {
+                            animateGauges();
+                        }
+                    }
+                });
+            }, { threshold: 0.2 });
+
+            observer.observe(document.getElementById('hood'));
+        });
+    </script>
+</body>
+</html>

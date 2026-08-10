@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ColumnarDB — 3D Explainer</title>
+<style>
+    :root {
+        --accent-blue: #58a6ff;
+        --accent-cyan: #00f2ff;
+        --accent-teal: #3fb950;
+        --accent-orange: #ffa657;
+        --accent-pink: #f778ba;
+        --text-main: #c9d1d9;
+        --text-muted: #8b949e;
+        --panel: rgba(13, 17, 23, 0.78);
+        --panel-border: rgba(240, 246, 252, 0.12);
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { height: 100%; overflow: hidden; }
+    body {
+        background: #0d1117;
+        color: var(--text-main);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    #app { position: fixed; inset: 0; }
+    canvas { display: block; }
+
+    /* ---------- Navigation top-left ---------- */
+    #brand {
+        position: fixed;
+        top: 20px; left: 24px;
+        z-index: 10;
+        font-size: 1.05rem;
+        font-weight: 600;
+        letter-spacing: 1px;
+        color: #fff;
+        display: flex; align-items: center; gap: 10px;
+        user-select: none; pointer-events: none;
+    }
+    #brand span.grad {
+        background: linear-gradient(90deg, var(--accent-blue), var(--accent-cyan));
+        -webkit-background-clip: text; background-clip: text;
+        -webkit-text-fill-color: transparent;
+    }
+    #brand .tag {
+        font-size: 0.7rem; color: var(--text-muted);
+        font-weight: 400; letter-spacing: 0.5px;
+        border: 1px solid var(--panel-border);
+        padding: 2px 8px; border-radius: 999px;
+    }
+
+    /* ---------- Chapter title top-center ---------- */
+    #chapter {
+        position: fixed;
+        top: 22px; left: 50%; transform: translateX(-50%);
+        z-index: 10; text-align: center;
+        user-select: none; pointer-events: none;
+    }
+    #chapter .chapter-name {
+        color: #fff; font-size: 1.5rem; font-weight: 700;
+        margin-bottom: 4px;
+    }
+    #chapter .chapter-index {
+        color: var(--text-muted); font-size: 0.72rem;
+        letter-spacing: 2px; text-transform: uppercase;
+    }
+
+    /* ---------- Progress bar ---------- */
+    #progress-track {
+        position: fixed;
+        top: 0; left: 0; right: 0; height: 3px;
+        background: transparent; z-index: 11;
+    }
+    #progress-fill {
+        height: 100%; width: 0%;
+        background: linear-gradient(90deg, var(--accent-blue), var(--accent-cyan));
+        transition: width 0.4s ease;
+    }
+
+    /* ---------- Explanation panel bottom-left ---------- */
+    #info {
+        position: fixed;
+        bottom: 26px; left: 24px;
+        max-width: 430px;
+        z-index: 10;
+        background: var(--panel);
+        backdrop-filter: blur(12px);
+        border: 1px solid var(--panel-border);
+        border-radius: 14px;
+        padding: 18px 20px;
+        box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+        transition: opacity 0.3s ease;
+    }
+    #info h3 { color: #fff; font-size: 1.15rem; margin-bottom: 8px; }
+    #info p  { font-size: 0.92rem; line-height: 1.6; color: var(--text-main); }
+
+    /* ---------- Controls bottom-right ---------- */
+    #controls {
+        position: fixed;
+        bottom: 26px; right: 24px;
+        z-index: 10;
+        display: flex; align-items: center; gap: 16px;
+    }
+    .nav-btn {
+        width: 46px; height: 46px;
+        border-radius: 50%;
+        border: 1px solid var(--panel-border);
+        background: var(--panel);
+        color: #fff;
+        backdrop-filter: blur(12px);
+        font-size: 1.3rem;
+        cursor: pointer;
+        display: flex; align-items: center; justify-content: center;
+        transition: all 0.2s ease;
+        user-select: none;
+    }
+    .nav-btn:hover:not(:disabled) {
+        background: rgba(88, 166, 255, 0.2);
+        border-color: var(--accent-blue);
+    }
+    .nav-btn:disabled { opacity: 0.35; cursor: default; }
+
+    /* Dot progress */
+    #dots { display: flex; gap: 8px; }
+    .dot {
+        width: 9px; height: 9px; border-radius: 50%;
+        background: rgba(240,246,252,0.18);
+        cursor: pointer;
+        transition: all 0.25s ease;
+    }
+    .dot.active {
+        background: var(--accent-cyan);
+        box-shadow: 0 0 8px var(--accent-cyan);
+        transform: scale(1.15);
+    }
+
+    /* Hints */
+    #hint {
+        position: fixed;
+        top: 74px; left: 50%; transform: translateX(-50%);
+        color: var(--text-muted); font-size: 0.72rem;
+        letter-spacing: 0.5px; z-index: 10;
+        user-select: none; pointer-events: none;
+    }
+
+    /* Auto-cycle on/off toggle */
+    #auto-toggle {
+        position: fixed;
+        top: 22px; right: 24px;
+        z-index: 10;
+        display: flex; align-items: center; gap: 8px;
+        font-size: 0.72rem; color: var(--text-muted);
+        user-select: none; pointer-events: none;
+    }
+    #auto-toggle .pill {
+        width: 34px; height: 18px; border-radius: 999px;
+        background: rgba(240,246,252,0.15);
+        position: relative; transition: background 0.25s;
+    }
+    #auto-toggle .pill::after {
+        content: ""; position: absolute; top: 2px; left: 2px;
+        width: 14px; height: 14px; border-radius: 50%;
+        background: var(--accent-cyan);
+        transition: transform 0.25s;
+    }
+    #auto-toggle .pill.on { background: rgba(0,242,255,0.25); }
+    #auto-toggle .pill.on::after { transform: translateX(16px); }
+
+    @media (max-width: 640px) {
+        #info { max-width: calc(100% - 48px); }
+        #chapter .chapter-name { font-size: 1.1rem; }
+        #brand .tag { display: none; }
+    }
+</style>
+</head>
+<body>
+
+<div id="app"></div>
+
+<div id="brand">COLUMNAR<span class="grad">DB</span> <span class="tag">C++17 · AVX2 · MVCC</span></div>
+
+<div id="chapter">
+    <div class="chapter-name" id="chapterName">Loading…</div>
+    <div class="chapter-index" id="chapterIndex">INTRO</div>
+</div>
+
+<div id="hint">drag to orbit · scroll to zoom · ← → / dots to navigate</div>
+
+<div id="auto-toggle"><span>auto</span><div class="pill on" id="autoPill"></div></div>
+
+<div id="progress-track"><div id="progress-fill"></div></div>
+
+<div id="info">
+    <h3 id="infoTitle">ColumnarDB</h3>
+    <p id="infoText">A from-scratch analytical query engine in C++17.</p>
+</div>
+
+<div id="controls">
+    <div id="dots"></div>
+    <button class="nav-btn" id="prevBtn" aria-label="Previous" disabled>&#8592;</button>
+    <button class="nav-btn" id="nextBtn" aria-label="Next">&#8594;</button>
+</div>
+
+<script type="importmap">
+{
+    "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ============================================================
+   Rendering setup
+============================================================ */
+const app = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x0d1117);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+app.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x0d1117, 20, 40);
+
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 3, 12);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 3;
+controls.maxDistance = 30;
+controls.target.set(0, 0, 0);
+
+/* Lights */
+const ambient = new THREE.AmbientLight(0xffffff, 0.55);
+scene.add(ambient);
+
+const key = new THREE.DirectionalLight(0xffffff, 1.1);
+key.position.set(6, 10, 6);
+key.castShadow = true;
+scene.add(key);
+
+const fill = new THREE.DirectionalLight(0x58a6ff, 0.5);
+fill.position.set(-6, 3, -5);
+scene.add(fill);
+
+const rim = new THREE.PointLight(0x00f2ff, 40, 25);
+rim.position.set(0, 2, 0);
+scene.add(rim);
+
+/* subtle ground grid */
+const grid = new THREE.GridHelper(30, 30, 0x1f2630, 0x141a22);
+grid.position.y = -2.2;
+scene.add(grid);
+
+/* starfield background */
+{
+    const geo = new THREE.BufferGeometry();
+    const n = 600;
+    const pos = new Float32Array(n * 3);
+    const colors = new Float32Array(n * 3);
+    const c1 = new THREE.Color(0x58a6ff);
+    const c2 = new THREE.Color(0x3b4252);
+    for (let i = 0; i < n; i++) {
+        pos[i*3]   = (Math.random() - 0.5) * 60;
+        pos[i*3+1] = (Math.random() - 0.5) * 40;
+        pos[i*3+2] = (Math.random() - 0.5) * 60;
+        const c = Math.random() < 0.25 ? c1 : c2;
+        colors[i*3] = c.r; colors[i*3+1] = c.g; colors[i*3+2] = c.b;
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const mat = new THREE.PointsMaterial({ size: 0.09, vertexColors: true, transparent: true, opacity: 0.7 });
+    scene.add(new THREE.Points(geo, mat));
+}
+
+/* Clock */
+const clock = new THREE.Clock();
+
+/* ============================================================
+   Helpers
+============================================================ */
+function textSprite(message, { color = '#ffffff', size = 1, weight = '700', glow = true } = {}) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512; canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.font = `${weight} 88px system-ui, -apple-system, Segoe UI, Roboto, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (glow) {
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 24;
+    }
+    ctx.fillStyle = color;
+    ctx.fillText(message, canvas.width / 2, canvas.height / 2);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.minFilter = THREE.LinearFilter;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+    sp.scale.set(size * 2, size, 1);
+    return sp;
+}
+
+function box(w, h, d, color, opts = {}) {
+    const mat = new THREE.MeshStandardMaterial({
+        color,
+        roughness: opts.roughness ?? 0.4,
+        metalness: opts.metalness ?? 0.1,
+        emissive: opts.emissive ?? new THREE.Color(0x000000),
+        emissiveIntensity: opts.emissiveIntensity ?? 0,
+    });
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    return m;
+}
+
+function lineBetween(a, b, color = 0x30363d, width = 1) {
+    const geo = new THREE.BufferGeometry().setFromPoints([a, b]);
+    const mat = new THREE.LineBasicMaterial({ color });
+    return new THREE.Line(geo, mat);
+}
+
+/* damp toward a target */
+function damp(cur, target, lambda, dt) {
+    return cur.clone().lerp(target, 1 - Math.exp(-lambda * dt));
+}
+
+/* ============================================================
+   Chapters
+============================================================ */
+const ACC = {
+    blue: 0x58a6ff,
+    cyan: 0x00f2ff,
+    teal: 0x3fb950,
+    orange: 0xffa657,
+    pink: 0xf778ba,
+    dim: 0x2d343d,
+};
+
+const chapters = [];
+
+function defineChapter(name, short, { cam, look, build }) {
+    const group = new THREE.Group();
+    group.visible = false;
+    scene.add(group);
+    const ctrl = { name, short, cam: new THREE.Vector3(...cam), look: new THREE.Vector3(...look), group, upd: null };
+    ctrl.upd = build(group);
+    chapters.push(ctrl);
+}
+
+/* ---------- 1. Intro ---------- */
+defineChapter('Intro', 'INTRO', { cam: [0, 2.5, 11], look: [0, 0, 0], build: (g) => {
+    const core = box(2.4, 2.4, 2.4, 0x58a6ff, { emissive: 0x58a6ff, emissiveIntensity: 0.35 });
+    const coreG = new THREE.Group();
+    coreG.add(core);
+    g.add(coreG);
+
+    // orbiting data cubes
+    const orbitals = [];
+    const count = 8;
+    for (let i = 0; i < count; i++) {
+        const b = box(0.34, 0.34, 0.34, i % 2 ? 0x00f2ff : 0x3fb950, { emissive: i % 2 ? 0x00f2ff : 0x3fb950, emissiveIntensity: 0.4 });
+        orbitals.push({ mesh: b, angle: (i / count) * Math.PI * 2, r: 3.4, y: 0.6 * Math.sin(i) });
+        g.add(b);
+    }
+
+    const title = textSprite('ColumnarDB', { color: '#ffffff', size: 1.3 });
+    title.position.set(0, 1.3, 0.2);
+    g.add(title);
+    const pill = textSprite('ANALYTICAL · COLUMNAR · C++17', { color: '#8b949e', size: 0.5, weight: '500' });
+    pill.position.set(0, -1.2, 0.2);
+    g.add(pill);
+
+    return (dt, t) => {
+        coreG.rotation.y += dt * 0.5;
+        coreG.rotation.x = Math.sin(t * 0.4) * 0.15;
+        orbitals.forEach(o => {
+            const a = o.angle + t * 0.5;
+            o.mesh.position.set(Math.cos(a) * o.r, o.y * Math.sin(t * 0.8) * 0.4, Math.sin(a) * o.r);
+            o.mesh.rotation.x += dt * 0.6;
+            o.mesh.rotation.y += dt * 0.4;
+        });
+    };
+}});
+
+/* ---------- 2. Storage: row vs columnar ---------- */
+defineChapter('Storage Layout', 'STORAGE', { cam: [0, 3.4, 13], look: [0, 0, 0], build: (g) => {
+    const cols = 6, rows = 4, gap = 1.15, s = 0.82;
+    const makeGrid = (originX, color) => {
+        const cells = [];
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                const b = box(s, s, s, 0x39424e, { emissive: color, emissiveIntensity: 0 });
+                b.position.set(originX + c * gap, -r * gap, 0);
+                g.add(b);
+                cells.push({ mesh: b, r, c });
+            }
+        }
+        return cells;
+    };
+    const rowGrid = makeGrid(-4.6, ACC.blue);
+    const colGrid = makeGrid(4.6, ACC.cyan);
+
+    const lRow = textSprite('Row-based', { color: '#c9d1d9', size: 0.62 });
+    lRow.position.set(-4.6, 1.8, 0); g.add(lRow);
+    const lCol = textSprite('Columnar', { color: '#c9d1d9', size: 0.62 });
+    lCol.position.set(4.6, 1.8, 0); g.add(lCol);
+
+    const total = rows * cols;
+    return (dt, t) => {
+        const cyc = 6.0;
+        const phase = t % cyc;
+        if (phase < 3) {
+            // 0-3s: row-based scan reads whole rows cell by cell
+            const cursor = (phase / 3) * total;   // 0..total
+            rowGrid.forEach(cell => {
+                const id = cell.r * cols + cell.c;
+                const v = 1 - Math.abs(cursor - id);
+                cell.mesh.material.emissiveIntensity = Math.max(0, v) * 1.6;
+            });
+            colGrid.forEach(cell => cell.mesh.material.emissiveIntensity = 0);
+        } else {
+            // 3-6s: columnar scan reads only column index 2, straight down
+            const cursor = ((phase - 3) / 3) * rows; // 0..rows
+            rowGrid.forEach(cell => cell.mesh.material.emissiveIntensity = 0.08);
+            colGrid.forEach(cell => {
+                if (cell.c === 2) {
+                    const v = 1 - Math.abs(cursor - cell.r);
+                    cell.mesh.material.emissiveIntensity = Math.max(0, v) * 1.6;
+                } else {
+                    cell.mesh.material.emissiveIntensity = 0;
+                }
+            });
+        }
+    };
+}});
+
+/* ---------- 3. SQL pipeline ---------- */
+defineChapter('SQL Pipeline', 'PIPELINE', { cam: [0, 3, 11], look: [0, 0, 0], build: (g) => {
+    const names = ['Lexer', 'Parser', 'Planner', 'Executor', 'Storage'];
+    const n = names.length;
+    const nodes = [];
+    for (let i = 0; i < n; i++) {
+        const x = (i - (n - 1) / 2) * 2.6;
+        const b = box(1.6, 1.1, 1.1, 0x39424e, { emissive: ACC.blue, emissiveIntensity: 0.12 });
+        b.position.set(x, 0, 0);
+        g.add(b);
+        const lbl = textSprite(names[i], { color: '#ffffff', size: 0.42, weight: '500' });
+        lbl.position.set(x, 0, 0.66);
+        g.add(lbl);
+        nodes.push({ mesh: b, pos: b.position.clone() });
+    }
+    for (let i = 0; i < n - 1; i++) {
+        g.add(lineBetween(nodes[i].pos, nodes[i + 1].pos, 0x4b5563));
+    }
+    const beam = new THREE.Mesh(
+        new THREE.SphereGeometry(0.16, 16, 16),
+        new THREE.MeshStandardMaterial({ color: 0x00f2ff, emissive: 0x00f2ff, emissiveIntensity: 3 })
+    );
+    g.add(beam);
+
+    // capture-point "flash" for the active node
+    const flashes = nodes.map(node => node.mesh.material.emissiveIntensity);
+
+    return (dt, t) => {
+        // beam moves p0 -> p1 -> ... -> p4 -> reset
+        const span = (t * 0.55) % (n - 1);
+        const seg = Math.min(n - 2, Math.floor(span));
+        const f = span - seg;
+        const p0 = nodes[seg].pos, p1 = nodes[seg + 1].pos;
+        beam.position.set(
+            p0.x + (p1.x - p0.x) * f,
+            p0.y + (p1.y - p0.y) * f,
+            p0.z + (p1.z - p0.z) * f
+        );
+        // advance-pulse: node is bright just as beam passes
+        nodes.forEach((node, i) => {
+            const reach = (t * 0.55);
+            const w = 0.12;
+            const v = Math.max(0, 1 - Math.abs(reach - i) / w);
+            node.mesh.material.emissiveIntensity = 0.12 + v * 1.3;
+        });
+    };
+}});
+
+/* ---------- 4. SIMD ---------- */
+defineChapter('SIMD Acceleration', 'SIMD · AVX2', { cam: [0, 3, 12], look: [0, 0, 0], build: (g) => {
+    const k = 12; // number of data cells per lane
+    const makeLane = (y, color) => {
+        const cells = [];
+        for (let i = 0; i < k; i++) {
+            const b = box(0.7, 0.7, 0.7, 0x39424e, { emissive: color, emissiveIntensity: 0 });
+            b.position.set((i - (k - 1) / 2) * 0.95, y, 0);
+            g.add(b);
+            cells.push(b);
+        }
+        return cells;
+    };
+    const scalar = makeLane(1.3, ACC.blue);
+    const simd = makeLane(-1.3, ACC.cyan);
+
+    const lS = textSprite('Scalar  ·  1 at a time', { color: '#c9d1d9', size: 0.5 });
+    lS.position.set(0, 2.2, 0); g.add(lS);
+    const lD = textSprite('SIMD (AVX2)  ·  8 at a time', { color: '#00f2ff', size: 0.5 });
+    lD.position.set(0, -2.2, 0); g.add(lD);
+
+    return (dt, t) => {
+        const cyc = 4.0;
+        const p = (t % cyc) / cyc;        // 0..1 each cycle
+        // scalar: 1 cell lights at a time
+        scalar.forEach((b, i) => {
+            const spot = p * k;
+            const v = 1 - Math.abs(spot - i);
+            b.material.emissiveIntensity = Math.max(0, v) * 1.4;
+        });
+        // simd: groups of 4 light together
+        const groups = Math.ceil(k / 4);
+        simd.forEach((b, i) => {
+            const gi = Math.floor(i / 4);
+            const gp = p * groups;
+            const v = 1 - Math.abs(gp - gi);
+            b.material.emissiveIntensity = Math.max(0, v) * 1.4;
+        });
+    };
+}});
+
+/* ---------- 5. B+ tree ---------- */
+defineChapter('B+ Tree Index', 'INDEX', { cam: [0, 4, 12], look: [0, 0, 0], build: (g) => {
+    // node layout: root(on path), then one internal(on path) + sibling, then leaves
+    const nodes = [];
+    const mk = (x, y, label, onPath, col) => {
+        const b = box(1.5, 0.9, 0.9, 0x39424e, { emissive: col, emissiveIntensity: onPath ? 0.1 : 0 });
+        b.position.set(x, y, 0);
+        g.add(b);
+        const l = textSprite(label, { color: onPath ? '#ffffff' : '#8b949e', size: 0.4, weight: '500' });
+        l.position.set(x, y, 0.55);
+        g.add(l);
+        nodes.push({ mesh: b, pos: b.position.clone(), onPath });
+        return nodes[nodes.length - 1];
+    };
+    const root  = mk(0, 3.2, 'Root', true, ACC.blue);
+    const left  = mk(-2.3, 1.2, 'Left', true, ACC.blue);
+    const right = mk(2.3, 1.2, 'Right', false, ACC.dim);
+    const ll    = mk(-4.0, -1.0, 'Leaf', false, ACC.dim);
+    const lc    = mk(-0.6, -1.0, 'Leaf', true, ACC.cyan);
+    const rr    = mk(2.8, -1.0, 'Leaf', false, ACC.dim);
+
+    lineBetween(root.pos, left.pos, 0x4b5563);
+    lineBetween(root.pos, right.pos, 0x4b5563);
+    lineBetween(left.pos, ll.pos, 0x4b5563);
+    lineBetween(left.pos, lc.pos, 0x4b5563);
+    lineBetween(right.pos, rr.pos, 0x4b5563);
+
+    const path = [root, left, lc];   // the "search path"
+
+    return (dt, t) => {
+        const cyc = 3.4;
+        const p = (t % cyc) / cyc;
+        path.forEach((nd, i) => {
+            const w = 0.09;
+            const v = Math.max(0, 1 - Math.abs(p * path.length - i) / w);
+            nd.mesh.material.emissiveIntensity = 0.1 + v * 1.5;
+            const s = 1 + v * 0.05;
+            nd.mesh.scale.set(s, s, s);
+        });
+    };
+}});
+
+/* ---------- 6. MVCC ---------- */
+defineChapter('MVCC · Snapshot Isolation', 'CONCURRENCY', { cam: [0, 3, 11], look: [0, 0, 0], build: (g) => {
+    const versions = [];
+    const n = 6;
+    for (let i = 0; i < n; i++) {
+        const col = i % 2 ? 0x00f2ff : 0x58a6ff;
+        const sph = new THREE.Mesh(
+            new THREE.SphereGeometry(0.5, 24, 24),
+            new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.15 })
+        );
+        const x = (i - (n - 1) / 2) * 1.9;
+        sph.position.set(x, 0, 0);
+        g.add(sph);
+        const lbl = textSprite('v' + (i + 1), { color: '#0d1117', size: 0.34, glow: false });
+        lbl.position.set(x, 0, 0.02);
+        g.add(lbl);
+        if (i < n - 1) {
+            g.add(lineBetween(new THREE.Vector3(x + 0.55, 0, 0), new THREE.Vector3(x + 1.35, 0, 0), 0x4b5563));
+        }
+        versions.push(sph);
+    }
+
+    const title = textSprite('one row · many versions', { color: '#8b949e', size: 0.45, weight: '500' });
+    title.position.set(0, 1.7, 0); g.add(title);
+
+    /* a "snapshot reader" box that sits over one version */
+    const reader = box(1.4, 1.4, 0.3, 0xffa657, { emissive: 0xffa657, emissiveIntensity: 0.6 });
+    g.add(reader);
+
+    return (dt, t) => {
+        const cyc = 6;
+        const p = (t % cyc) / cyc;
+        // reader moves from version 0..n-1 slowly
+        const slot = p * (n - 1);
+        const idx = Math.max(0, Math.min(n - 1, Math.floor(slot)));
+        reader.position.set((idx - (n - 1) / 2) * 1.9, 1.4, 0);
+        versions.forEach((s, i) => {
+            const active = (Math.abs(slot - i) < 0.5);
+            const reading = (i === idx);
+            s.material.emissiveIntensity = reading ? 1.6 : (active ? 0.6 : 0.12);
+            s.scale.setScalar(reading ? 1.25 : 1);
+        });
+    };
+}});
+
+/* ---------- 7. Slab allocator ---------- */
+defineChapter('Memory Allocator', 'ALLOCATOR', { cam: [0, 3, 12], look: [0, 0, 0], build: (g) => {
+    const gridDim = 7, gap = 1.15, s = 0.8;
+    const blocks = [];
+    for (let r = 0; r < gridDim; r++) {
+        for (let c = 0; c < gridDim; c++) {
+            const b = box(s, s, s, 0x39424e, { emissive: 0x3fb950, emissiveIntensity: 0 });
+            b.position.set((c - (gridDim - 1) / 2) * gap, (r - (gridDim - 1) / 2) * gap, 0);
+            g.add(b);
+            blocks.push({ mesh: b, idx: r * gridDim + c });
+        }
+    }
+    const title = textSprite('64-byte-aligned slab', { color: '#8b949e', size: 0.5, weight: '500' });
+    title.position.set(0, 4.0, 0); g.add(title);
+
+    return (dt, t) => {
+        const cyc = 7;
+        const p = (t % cyc) / cyc;
+        // allocate first 60%, then deallocate
+        const allocProg = Math.max(0, Math.min(1, p * 1.4));
+        blocks.forEach((blk) => {
+            const hash = ((blk.idx * 2654435761) >>> 0) / 4294967296; // pseudo-random order
+            const on = allocProg * blocks.length > blk.idx + hash * 3;
+            blk.mesh.material.emissiveIntensity = on ? 0.9 : 0;
+            blk.mesh.material.color.setHex(on ? 0x3fb950 : 0x39424e);
+        });
+    };
+}});
+
+/* ---------- 8. Summary ---------- */
+defineChapter('The Payoff', 'PERFORMANCE', { cam: [0, 3, 11], look: [0, 0, 0], build: (g) => {
+    const mkBar = (x, color) => {
+        const b = box(1.6, 0.2, 1.6, color, { emissive: color, emissiveIntensity: 0.4 });
+        b.position.set(x, -0.1, 0);
+        g.add(b);
+        return b;
+    };
+    const barScalar = mkBar(-2.2, 0x39424e);
+    const barSimd = mkBar(2.2, 0x00f2ff);
+
+    const lS = textSprite('Scalar 3.3 GB/s', { color: '#c9d1d9', size: 0.5 });
+    lS.position.set(-2.2, -1.6, 0); g.add(lS);
+    const lD = textSprite('SIMD 5.4 GB/s', { color: '#00f2ff', size: 0.5 });
+    lD.position.set(2.2, -1.6, 0); g.add(lD);
+
+    const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(0.18, 0.8, 12),
+        new THREE.MeshStandardMaterial({ color: 0xffa657, emissive: 0xffa657, emissiveIntensity: 0.8 })
+    );
+    g.add(cone);
+
+    const ratio = 3.3 / 5.4; // 0.61
+    const targetH = 4.6;
+
+    return (dt, t) => {
+        const grow = 1 - Math.exp(-dt * 2.2);
+        barScalar.scale.y += (ratio * targetH - barScalar.scale.y) * grow;
+        barSimd.scale.y += (targetH - barSimd.scale.y) * grow;
+        barScalar.position.y = barScalar.scale.y / 2 - 0.1;
+        barSimd.position.y = barSimd.scale.y / 2 - 0.1;
+
+        // marker glides on top of the simd bar
+        const peakY = barSimd.position.y + barSimd.scale.y / 2;
+        cone.position.set(2.2, peakY + 0.5, 0);
+        cone.rotation.y = t * 2;
+    };
+}});
+
+/* ============================================================
+   Chapter navigation + camera
+============================================================ */
+const chapterNameEl = document.getElementById('chapterName');
+const chapterIndexEl = document.getElementById('chapterIndex');
+const infoTitleEl = document.getElementById('infoTitle');
+const infoTextEl = document.getElementById('infoText');
+const progressFill = document.getElementById('progress-fill');
+const dotsEl = document.getElementById('dots');
+const prevBtn = document.getElementById('prevBtn');
+const nextBtn = document.getElementById('nextBtn');
+const autoPill = document.getElementById('autoPill');
+
+const INFO = {
+    'Intro': ['Intro', ['ColumnarDB', 'A from-scratch analytical query engine written in C++17. No third-party runtime: the parser, planner, executor, storage, index, and allocator are all hand-built for one goal — raw speed on analytical workloads.']],
+    'Storage Layout': ['Storage', ['Row-based vs Columnar', 'Analytical queries like "SELECT SUM(amount) FROM sales" touch only one column. A columnar layout reads that single column\'s data instead of pulling whole rows — far less memory traffic.']],
+    'SQL Pipeline': ['Pipeline', ['SQL Pipeline', 'Query flows through hand-written stages: FSA lexer → recursive-descent parser → cost-based planner (picks index vs full scan) → vectorized Volcano executor, ending at storage.']],
+    'SIMD Acceleration': ['SIMD', ['SIMD · AVX2', 'AVX2 processes 8 integers per CPU instruction. Instead of checking values one by one, the scan kernel compares a whole vector at once — the source of the 5.4 GB/s scan throughput.']],
+    'B+ Tree Index': ['Index', ['B+ Tree + Index Scan', 'A high-fanout B+ tree indexes columns. Equality and range lookups traverse root → internal → leaf in a few steps, and hand-over-hand locking keeps it safe under concurrency.']],
+    'MVCC · Snapshot Isolation': ['Concurrency', ['MVCC + Epoch GC', 'Concurrent transactions each see their own consistent snapshot. Writers create new versions while old versions are reclaimed safely by an epoch-based garbage collector once no reader can see them.']],
+    'Memory Allocator': ['Allocator', ['Custom Slab Allocator', 'A 64-byte-aligned slab allocator hands out fixed-size blocks from pre-allocated slabs, avoiding malloc contention and fragmentation — the micro-optimizations that add up.']],
+    'The Payoff': ['Performance', ['The Payoff', 'All of it converges on measurable wins: SIMD scans hit 5.4 GB/s (vs 3.3 scalar), the slab allocator outpaces malloc by up to 3× on small allocations, and full scans on 100k rows finish in ~25 ms.']],
+};
+
+let idx = 0;
+let transition = 1.0;
+let auto = true;
+let autoTimer = null;
+
+function buildDots() {
+    chapters.forEach((c, i) => {
+        const d = document.createElement('div');
+        d.className = 'dot';
+        d.title = c.name;
+        d.addEventListener('click', () => { auto = false; setAutoUI(); goTo(i); });
+        dotsEl.appendChild(d);
+    });
+}
+
+function setAutoUI() {
+    autoPill.classList.toggle('on', auto);
+}
+
+function goTo(i) {
+    idx = Math.max(0, Math.min(chapters.length - 1, i));
+    transition = 1.0; // re-trigger camera glide
+    if (autoTimer) clearTimeout(autoTimer);
+    autoTimer = setTimeout(() => { auto = true; setAutoUI(); }, 4000);
+
+    chapters.forEach((c, k) => { c.group.visible = (k === idx); });
+
+    const c = chapters[idx];
+    chapterNameEl.textContent = c.name;
+    const info = INFO[c.name];
+    chapterIndexEl.textContent = info[0];
+    infoTitleEl.textContent = info[1][0];
+    infoTextEl.textContent = info[1][1];
+
+    prevBtn.disabled = (idx === 0);
+    nextBtn.disabled = (idx === chapters.length - 1);
+
+    [...dotsEl.children].forEach((d, k) => {
+        d.classList.toggle('active', k === idx);
+    });
+    progressFill.style.width = `${((idx + 1) / chapters.length) * 100}%`;
+}
+
+/* auto-advance */
+function scheduleAuto() {
+    if (autoTimer) clearTimeout(autoTimer);
+    autoTimer = setTimeout(() => {
+        if (!auto) { scheduleAuto(); return; }
+        if (idx < chapters.length - 1) goTo(idx + 1);
+        else goTo(0);
+        scheduleAuto();
+    }, 15000);
+}
+
+prevBtn.addEventListener('click', () => { auto = false; setAutoUI(); goTo(idx - 1); scheduleAuto(); });
+nextBtn.addEventListener('click', () => { auto = false; setAutoUI(); goTo(idx + 1); scheduleAuto(); });
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); auto = false; setAutoUI(); goTo(idx + 1); scheduleAuto(); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); auto = false; setAutoUI(); goTo(idx - 1); scheduleAuto(); }
+});
+autoPill.addEventListener('click', () => { auto = !auto; setAutoUI(); scheduleAuto(); });
+
+window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+/* ============================================================
+   Main loop
+============================================================ */
+buildDots();
+goTo(0);
+scheduleAuto();
+
+function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05);
+    const t = clock.elapsedTime;
+
+    const cur = chapters[idx];
+
+    // camera transition
+    if (transition > 0) {
+        transition -= dt * 1.2;
+        if (transition < 0) transition = 0;
+        const lambda = 5;
+        camera.position.lerp(damp(camera.position, cur.cam, lambda, dt), 1 - Math.exp(-lambda * dt));
+        const tgt = damp(controls.target, cur.look, lambda, dt);
+        controls.target.lerp(tgt, 1 - Math.exp(-lambda * dt));
+    }
+
+    if (cur.upd) cur.upd(dt, t);
+
+    controls.update();
+
+    // gentle idle rotation of a light
+    rim.position.set(Math.cos(t * 0.3) * 4, 2, Math.sin(t * 0.3) * 4);
+
+    renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>

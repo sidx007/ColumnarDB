@@ -94,6 +94,7 @@ set(BENCH_SOURCES
     bench/bench_allocator.cpp
     bench/bench_scan.cpp
     bench/bench_query.cpp
+    bench/bench_compress.cpp
 )
 
 foreach(bench_src ${BENCH_SOURCES})
@@ -101,3 +102,7 @@ foreach(bench_src ${BENCH_SOURCES})
     add_executable(${bench_name} ${bench_src})
     target_link_libraries(${bench_name} PRIVATE columnardb_lib)
 endforeach()
+
+# ---------- Walkthrough example ----------
+add_executable(example example.cpp)
+target_link_libraries(example PRIVATE columnardb_lib)
